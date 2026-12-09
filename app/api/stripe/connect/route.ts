@@ -98,9 +98,12 @@ export async function POST(req: NextRequest) {
 
     // 3. Create Account Link (Onboarding)
     try {
-        const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://nostalgic-requests.vercel.app";
-        const refreshUrl = `${appUrl}/dashboard/settings?onboarding=canceled`; 
-        const returnUrl = `${appUrl}/api/stripe/connect/return?user_id=${userId}`; 
+        // Back to the host the DJ is on. The old fallback, nostalgic-requests.vercel.app, is a retired
+        // deployment (402 DEPLOYMENT_DISABLED). The return route reads the DJ from the session, so no
+        // user_id rides in the URL.
+        const appUrl = new URL(req.url).origin;
+        const refreshUrl = `${appUrl}/dashboard/settings?onboarding=canceled`;
+        const returnUrl = `${appUrl}/api/stripe/connect/return`;
 
         const accountLink = await stripeServer.accountLinks.create({
           account: accountId,

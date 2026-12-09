@@ -1,51 +1,70 @@
 ﻿import { adminData as supabase } from "@/lib/supabase-admin";
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import Stripe from "stripe";
+import { requireUser } from "@/lib/require-user";
+import { getStripe } from "@/lib/stripe";
 
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
-
+/**
+ * Where Stripe sends the DJ back at the end of Express onboarding.
+ *
+ * IDENTITY COMES FROM THE SESSION. Until 2026-12-09 this route took `user_id`
+ * off the query string, so opening
+ *   /api/stripe/connect/return?user_id=<somebody else>
+ * marked THAT DJ's payouts as ready, and checkout trusts that flag when it
+ * decides where a fan's money goes. The session cookie is SameSite=Lax, so it
+ * rides along on Stripe's top-level redirect back here.
+ *
+ * REDIRECTS STAY ON THE HOST THE DJ IS ON. The fallback used to be
+ * https://nostalgic-requests.vercel.app, a retired deployment that now answers
+ * 402 DEPLOYMENT_DISABLED, so a DJ finishing onboarding landed on a dead page.
+ *
+ * The readiness rule (charges_enabled OR details_submitted) is unchanged here on
+ * purpose: nothing else updates the flag yet (the webhook handles no
+ * account.updated), so a stricter rule would strand DJs whose verification
+ * finishes after they close this tab.
+ */
 export async function GET(req: NextRequest) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get("user_id");
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://nostalgic-requests.vercel.app";
+  const base = new URL(req.url).origin;
 
-    if (!userId) {
-      return NextResponse.redirect(`${appUrl}/dashboard/settings?error=missing_user`);
+  try {
+    const auth = await requireUser();
+    if (!auth.ok) {
+      // A browser redirect target, not an API call: a JSON 401 would show as raw text.
+      return NextResponse.redirect(`${base}/login`);
     }
+    const userId = auth.ctx.user.id;
 
     // 1. Fetch Profile
     const { data: profile } = await supabase
-        .from("dj_profiles")
-        .select("stripe_account_id")
-        .eq("user_id", userId)
-        .single();
-    
+      .from("dj_profiles")
+      .select("stripe_account_id")
+      .eq("user_id", userId)
+      .single();
+
     if (!profile?.stripe_account_id) {
-         return NextResponse.redirect(`${appUrl}/dashboard/settings?error=no_account_found`);
+      return NextResponse.redirect(`${base}/dashboard/settings?error=no_account_found`);
     }
 
     // 2. Verify with Stripe
-    const account = await stripe.accounts.retrieve(profile.stripe_account_id);
+    const account = await getStripe().accounts.retrieve(profile.stripe_account_id);
 
     // Allow if charges enabled OR if they submitted details (pending verification)
     if (account.charges_enabled || account.details_submitted) {
-        await supabase
-            .from("dj_profiles")
-            .update({ stripe_onboarding_complete: true })
-            .eq("user_id", userId);
-            
-        return NextResponse.redirect(`${appUrl}/dashboard/settings?onboarding=success`);
-    } else {
-        // They likely clicked "Skip this for now" or just closed the window
-        return NextResponse.redirect(`${appUrl}/dashboard/settings?onboarding=incomplete`);
-    }
+      const { error: updateError } = await supabase
+        .from("dj_profiles")
+        .update({ stripe_onboarding_complete: true })
+        .eq("user_id", userId);
 
+      if (updateError) {
+        // A failed write used to show the DJ a success page while checkout kept refusing their fans.
+        console.error("[Connect Return] Readiness write failed:", updateError.message);
+        return NextResponse.redirect(`${base}/dashboard/settings?error=server_error`);
+      }
+      return NextResponse.redirect(`${base}/dashboard/settings?onboarding=success`);
+    }
+    // They likely clicked "Skip this for now" or just closed the window
+    return NextResponse.redirect(`${base}/dashboard/settings?onboarding=incomplete`);
   } catch (error: any) {
-    console.error("Return API Error:", error);
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://nostalgic-requests.vercel.app";
-    return NextResponse.redirect(`${appUrl}/dashboard/settings?error=server_error`);
+    console.error("[Connect Return] Error:", error?.message ?? error);
+    return NextResponse.redirect(`${base}/dashboard/settings?error=server_error`);
   }
 }

@@ -30,6 +30,7 @@ export async function POST(request: NextRequest) {
 
     const { requestId, eventSlug, requesterEmail } = validation.data;
     const stripe = getStripe();
+    const siteOrigin = new URL(request.url).origin;
 
     const { data: reqData, error: reqError } = await supabase
       .from("requests")
@@ -112,8 +113,11 @@ export async function POST(request: NextRequest) {
         request_id: requestId,
         event_slug: eventSlug || "unknown",
       },
-      success_url: `${process.env.NEXT_PUBLIC_APP_URL}/e/${eventSlug}/success?session_id={CHECKOUT_SESSION_ID}&song=${encodeURIComponent(reqData.song_title)}&artist=${encodeURIComponent(reqData.song_artist)}`,
-      cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}/e/${eventSlug}`,
+      // Back to the host the fan is on. NEXT_PUBLIC_APP_URL is not trusted for this: the live Connect flow
+      // resolved its base to a retired Vercel deployment (402 DEPLOYMENT_DISABLED), and unset it would
+      // make "undefined/e/...".
+      success_url: `${siteOrigin}/e/${encodeURIComponent(eventSlug)}/success?session_id={CHECKOUT_SESSION_ID}&song=${encodeURIComponent(reqData.song_title)}&artist=${encodeURIComponent(reqData.song_artist)}`,
+      cancel_url: `${siteOrigin}/e/${encodeURIComponent(eventSlug)}`,
       customer_email: requesterEmail || reqData.requester_email || undefined,
     };
 
