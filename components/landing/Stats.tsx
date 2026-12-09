@@ -8,7 +8,7 @@ export default function Stats() {
   const stats = [
     { label: "You Keep", value: "95%" },
     { label: "Monthly Fees", value: "$0" },
-    { label: "Payouts", value: "Instant" },
+    { label: "Payouts", value: "Via Stripe" },
   ];
 
   return (

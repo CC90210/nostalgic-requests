@@ -131,7 +131,7 @@ export default function TermsPage() {
 
           <h2>18. Copyright Complaints (DMCA) and Music Rights</h2>
           <h3>18.1 Designated Agent</h3>
-          <p>We respond to notices of alleged copyright infringement concerning content stored on the Service at the direction of a user. Send notices to our designated agent at <strong>dmca@nostalgicrequests.com</strong>.</p>
+          <p>We respond to notices of alleged copyright infringement concerning content stored on the Service at the direction of a user. Send notices to our designated agent at <strong>dmca@nostalgicrequests.com</strong>. Our <a href="/dmca">copyright notice page</a> sets out the full steps.</p>
 
           <h3>18.2 What a Valid Notice Must Contain</h3>
           <p>To be effective under 17 U.S.C. § 512(c)(3), a notice must include: (a) a physical or electronic signature; (b) identification of the copyrighted work; (c) identification of the material claimed to be infringing and where it is located; (d) your contact information; (e) a statement of good faith belief that the use is not authorized; and (f) a statement, under penalty of perjury, that the notice is accurate and you are authorized to act for the owner.</p>
