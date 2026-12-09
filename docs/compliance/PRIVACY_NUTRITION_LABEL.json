@@ -46,9 +46,9 @@
       "linkedToUser": true,
       "usedForTracking": false,
       "sensitive": false,
-      "sharedWith": ["Cloudflare (R2 file storage, when R2 is configured; it is in production)", "Supabase (Storage, only when R2 is not configured)"],
+      "sharedWith": ["Cloudflare (R2 file storage, only when the Turso data backend is active and R2 is configured)", "Supabase (Storage, whenever either of those is not the case)"],
       "retention": "Until the performer replaces it or deletes the account",
-      "note": "Stored under the signed-in performer's user id at a public URL; shown inside the performer's own dashboard. Production stores images in R2; the Supabase Storage path is the fallback when R2 is not configured."
+      "note": "Stored under the signed-in performer's user id at a public URL; shown inside the performer's own dashboard. lib/supabase-admin.ts sends uploads to R2 only when both hold: the Turso data backend is active (EMPIRE_DATA_BACKEND=turso_cloud with TURSO_DATABASE_URL and TURSO_AUTH_TOKEN set) and R2 is configured (account id, R2 access key pair and bucket). In every other configuration uploads go to Supabase Storage, even when R2 is configured. The production Worker has all of the Turso and R2 settings set (checked by name on 2026-12-09)."
     },
     {
       "category": "User Content — Song Requests",
