@@ -2,6 +2,7 @@
 import { adminData as supabase } from "@/lib/supabase-admin";
 import { r2Configured } from "@/lib/r2-storage";
 import { requireUser } from "@/lib/require-user";
+import { readBodyCapped } from "@/lib/read-body-capped";
 
 /**
  * Upload the SIGNED-IN DJ's profile picture.
@@ -16,6 +17,8 @@ import { requireUser } from "@/lib/require-user";
  */
 
 const MAX_BYTES = 5 * 1024 * 1024;
+// The whole request may be a little larger than the file: the allowance covers the multipart wrapping around it.
+const MAX_BODY_BYTES = MAX_BYTES + 64 * 1024;
 
 function startsWith(bytes: Uint8Array, offset: number, sig: number[]): boolean {
     if (bytes.length < offset + sig.length) return false;
@@ -37,15 +40,23 @@ export async function POST(req: NextRequest) {
     if (!auth.ok) return auth.res;
     const userId = auth.ctx.user.id;
 
-    // Refuse an oversized body before buffering it. The allowance covers the multipart wrapping around the file;
-    // the exact file size is checked again below.
+    // Refuse a body that declares itself too large before reading any of it. The exact file size is checked again
+    // below.
     const declared = Number(req.headers.get("content-length") || 0);
-    if (declared > MAX_BYTES + 64 * 1024) {
+    if (declared > MAX_BODY_BYTES) {
         return NextResponse.json({ error: "Image too large. Max 5MB." }, { status: 413 });
     }
 
     try {
-        const formData = await req.formData();
+        // Count the bytes as they arrive: a body sent without Content-Length (chunked) passes the header check
+        // above, and req.formData() would buffer all of it before the file-size check below could run.
+        const body = await readBodyCapped(req, MAX_BODY_BYTES);
+        if (body === null) {
+            return NextResponse.json({ error: "Image too large. Max 5MB." }, { status: 413 });
+        }
+        const formData = await new Response(body, {
+            headers: { "content-type": req.headers.get("content-type") ?? "" },
+        }).formData();
         const file = formData.get("file");
 
         if (!file || typeof file === "string") {
