@@ -19,6 +19,10 @@ import WelcomeEmail from "@/emails/WelcomeEmail";
  *
  * Note: under Turso auth, new signups are paused (lib/auth-context.tsx returns
  * before calling this route), so it only serves the Supabase-auth signup path.
+ * That path is broken whenever Supabase email confirmation is on: signUp then
+ * returns no session, so this route answers 401 and no profile is created. If
+ * Supabase auth is ever switched back on, create the profile in /auth/callback
+ * after the code exchange. Never take identity from the body again.
  */
 export async function POST(request: NextRequest) {
   console.log("[Create Profile API] Request received");
