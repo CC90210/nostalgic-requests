@@ -37,6 +37,13 @@ export async function POST(req: NextRequest) {
     if (!auth.ok) return auth.res;
     const userId = auth.ctx.user.id;
 
+    // Refuse an oversized body before buffering it. The allowance covers the multipart wrapping around the file;
+    // the exact file size is checked again below.
+    const declared = Number(req.headers.get("content-length") || 0);
+    if (declared > MAX_BYTES + 64 * 1024) {
+        return NextResponse.json({ error: "Image too large. Max 5MB." }, { status: 413 });
+    }
+
     try {
         const formData = await req.formData();
         const file = formData.get("file");

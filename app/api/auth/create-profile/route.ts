@@ -17,9 +17,8 @@ import WelcomeEmail from "@/emails/WelcomeEmail";
  * The body is still parsed, and its profile CONTENT is still used, but the
  * identity fields in it are ignored.
  *
- * Note: under Turso auth, signup creates the profile server-side in the same
- * transaction as the auth user (see api/auth/turso-signup), so this route is
- * now only the Supabase-auth path's profile step.
+ * Note: under Turso auth, new signups are paused (lib/auth-context.tsx returns
+ * before calling this route), so it only serves the Supabase-auth signup path.
  */
 export async function POST(request: NextRequest) {
   console.log("[Create Profile API] Request received");
