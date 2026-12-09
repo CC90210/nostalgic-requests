@@ -46,9 +46,9 @@
       "linkedToUser": true,
       "usedForTracking": false,
       "sensitive": false,
-      "sharedWith": ["Cloudflare (R2 file storage)"],
+      "sharedWith": ["Cloudflare (R2 file storage, when R2 is configured; it is in production)", "Supabase (Storage, only when R2 is not configured)"],
       "retention": "Until the performer replaces it or deletes the account",
-      "note": "Stored under the signed-in performer's user id at a public URL; shown inside the performer's own dashboard."
+      "note": "Stored under the signed-in performer's user id at a public URL; shown inside the performer's own dashboard. Production stores images in R2; the Supabase Storage path is the fallback when R2 is not configured."
     },
     {
       "category": "User Content — Song Requests",
