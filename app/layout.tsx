@@ -27,9 +27,10 @@ export const metadata: Metadata = {
     images: [
       {
         // The full 1024px artwork. /icon.png is the small tab icon, too small for a link preview.
+        // Its real size, so a preview is not laid out for a 1200x630 image it never gets.
         url: '/logo.png',
-        width: 1200,
-        height: 630,
+        width: 1024,
+        height: 1024,
         alt: 'Nostalgic Requests Platform',
       },
     ],
