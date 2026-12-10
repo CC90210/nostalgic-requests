@@ -26,7 +26,8 @@ export const metadata: Metadata = {
     siteName: 'Nostalgic Requests',
     images: [
       {
-        url: '/icon.png',
+        // The full 1024px artwork. /icon.png is the small tab icon, too small for a link preview.
+        url: '/logo.png',
         width: 1200,
         height: 630,
         alt: 'Nostalgic Requests Platform',
