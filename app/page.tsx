@@ -29,7 +29,7 @@ export default function LandingPage() {
     "publisher": {
       "@type": "Organization",
       "name": "Nostalgic Requests",
-      "logo": "https://nostalgicrequests.com/icon.png"
+      "logo": "https://nostalgicrequests.com/logo.png"
     }
   };
 
