@@ -34,11 +34,18 @@ export async function GET(req: NextRequest) {
     const userId = auth.ctx.user.id;
 
     // 1. Fetch Profile
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from("dj_profiles")
       .select("stripe_account_id")
       .eq("user_id", userId)
-      .single();
+      .maybeSingle();
+
+    if (profileError) {
+      // A failed read is not "no account": say so instead of telling a DJ who
+      // just finished onboarding that we cannot find their account.
+      console.error("[Connect Return] Profile lookup failed:", profileError.message);
+      return NextResponse.redirect(`${base}/dashboard/settings?error=server_error`);
+    }
 
     if (!profile?.stripe_account_id) {
       return NextResponse.redirect(`${base}/dashboard/settings?error=no_account_found`);
@@ -51,7 +58,8 @@ export async function GET(req: NextRequest) {
     if (account.charges_enabled || account.details_submitted) {
       const { error: updateError } = await supabase
         .from("dj_profiles")
-        .update({ stripe_onboarding_complete: true })
+        // The live column is INTEGER: write 1, not a boolean.
+        .update({ stripe_onboarding_complete: 1 })
         .eq("user_id", userId);
 
       if (updateError) {
