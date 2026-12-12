@@ -110,10 +110,18 @@ export async function POST(req: Request) {
                 stripe_session_id: session.id
             })
             .eq("id", requestId)
-            // Only flips an unpaid row, so the check above and this write act as
-            // one step: of two deliveries racing here, one marks it paid and the
-            // other matches nothing (and does not count the lead twice).
+            // Only flips an unpaid row: of two deliveries racing here, one marks
+            // it paid and the other matches nothing (and does not count the lead
+            // twice).
             .eq("is_paid", false)
+            // ...and only if THIS session is not already recorded on the row. A
+            // refund sets is_paid back to 0, so the filter above alone would let
+            // a delivery that read the row before the refund mark the refunded
+            // request paid again. A different, later session still gets through.
+            // session.id comes from the signature-checked event; Stripe session
+            // ids are letters, digits and underscores, so it is safe in this
+            // filter string.
+            .or(`stripe_session_id.is.null,stripe_session_id.neq.${session.id}`)
             .select()
             .maybeSingle();
 
@@ -126,7 +134,7 @@ export async function POST(req: Request) {
         }
 
         if (!updatedReq) {
-            console.log(`[Webhook] Request ${requestId} was marked paid by a concurrent delivery. Skipping.`);
+            console.log(`[Webhook] Request ${requestId}: already paid or session ${session.id} already recorded (a concurrent delivery). Skipping.`);
             return new Response("Idempotent Success", { status: 200 });
         }
 
