@@ -15,11 +15,13 @@ const checkoutSchema = z.object({
 /**
  * Short, stable tag for the checkout parameters that can differ between two
  * attempts at paying for the same request: the site the fan is on (it builds the
- * return URLs), the event slug the page sent, and the email the fan typed.
- * Stripe rejects a reused idempotency key whose parameters changed, so the key has
- * to vary with exactly these. Hashing keeps the email out of Stripe's
- * idempotency-key log. FNV-1a is not a security hash and does not need to be: a
- * collision would only reuse a session for the same request id.
+ * return URLs), the event slug the page sent, the email the fan typed, and where
+ * the money goes. Stripe rejects a reused idempotency key whose parameters
+ * changed, so the key has to vary with exactly these. Hashing keeps the email out
+ * of Stripe's idempotency-key log. FNV-1a is 32 bits and not a security hash: on
+ * the rare collision between two different sets of details for the same request,
+ * Stripe answers with an idempotency error, which surfaces as the 400 below; it
+ * never hands back a session built from the other details.
  */
 function attemptTag(...parts: Array<string | undefined>): string {
   let h = 0x811c9dc5;
@@ -187,14 +189,15 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      // A double-submit with the same details gets the SAME session back instead
+      // A replayed submit with the same details gets the SAME session back instead
       // of a second one the fan could also pay. The key varies with the details
-      // a fan can change between attempts (see attemptTag), so a corrected email
+      // that can change between attempts (see attemptTag), so a corrected email
       // still gets through rather than hitting Stripe's "same key, different
-      // parameters" rejection. The is_paid check above and the webhook still
-      // prevent paying twice.
+      // parameters" rejection. Once the request is paid, the is_paid check above
+      // refuses any new session. Two sessions opened before that could both be
+      // paid; the webhook records only the first.
       const session = await stripe.checkout.sessions.create(sessionParams, {
-        idempotencyKey: `checkout_${requestId}_${attemptTag(siteOrigin, eventSlug, customerEmail)}`,
+        idempotencyKey: `checkout_${requestId}_${attemptTag(siteOrigin, eventSlug, customerEmail, destinationAccount)}`,
       });
       return NextResponse.json({ url: session.url, sessionId: session.id });
     } catch (stripeErr: any) {
