@@ -76,10 +76,19 @@ export async function POST(request: NextRequest) {
       .from("events")
       .select("user_id, status")
       .eq("id", reqData.event_id)
-      .single();
+      .maybeSingle();
 
-    if (eventError || !eventData) {
-      console.error("[Checkout API] Event lookup failed:", eventError?.message);
+    // maybeSingle: a missing event comes back as no row and no error, so an error
+    // here is a failed lookup (the database, not the event) and must not be
+    // reported to the fan or to monitoring as "Event not found".
+    if (eventError) {
+      console.error("[Checkout API] Event lookup failed:", eventError.message);
+      return NextResponse.json(
+        { error: "Could not start checkout. Please try again." },
+        { status: 500 }
+      );
+    }
+    if (!eventData) {
       return NextResponse.json({ error: "Event not found" }, { status: 404 });
     }
 
