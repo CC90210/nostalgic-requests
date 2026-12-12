@@ -98,6 +98,8 @@ export async function POST(request: NextRequest) {
         from: "Nostalgic <onboarding@resend.dev>",
         to: email,
         subject: "Welcome to Nostalgic Requests!",
+        // The email invites a reply; without this the reply goes to the sending address, not support.
+        replyTo: "support@nostalgicrequests.com",
         react: WelcomeEmail({ djName: dj_name }),
       }).catch(err => console.error("[Create Profile API] Email error:", err));
     }
