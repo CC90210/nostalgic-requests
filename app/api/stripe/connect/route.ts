@@ -11,6 +11,23 @@ type PayoutProfile = {
 };
 
 /**
+ * Short tag for the account details sent to Stripe (the same FNV-1a scheme as
+ * checkout's attemptTag). Stripe rejects a reused idempotency key whose
+ * parameters changed, so a DJ who renames "New DJ" before retrying would
+ * otherwise be locked out for 24 hours. Hashing keeps the email out of Stripe's
+ * idempotency-key log.
+ */
+function detailsTag(...parts: Array<string | null | undefined>): string {
+  let h = 0x811c9dc5;
+  const s = parts.map((p) => p ?? "").join("\n");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
  * Stripe Connect onboarding for the SIGNED-IN DJ.
  *
  * Identity comes from the session, never from the request body. Until
@@ -118,8 +135,11 @@ export async function POST(req: NextRequest) {
             metadata: { user_id: userId },
           }, {
             // A double-click used to create a SECOND Express account and orphan
-            // the first. Keyed on the user, so a retry gets the same account back.
-            idempotencyKey: `connect_account_${userId}`,
+            // the first. Keyed on the user and the details sent, so a retry gets
+            // the same account back, while a retry with a changed name or email
+            // goes through instead of hitting Stripe's "same key, different
+            // parameters" rejection.
+            idempotencyKey: `connect_account_${userId}_${detailsTag(profile.email, profile.dj_name)}`,
           });
           accountId = account.id;
 
