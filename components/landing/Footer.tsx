@@ -26,10 +26,11 @@ export default function Footer() {
                 <Link href="/support" className="hover:text-white transition-colors" onClick={handleScroll}>Support</Link>
                 <Link href="/privacy" className="hover:text-white transition-colors" onClick={handleScroll}>Privacy</Link>
                 <Link href="/terms" className="hover:text-white transition-colors" onClick={handleScroll}>Terms</Link>
+                <Link href="/dmca" className="hover:text-white transition-colors" onClick={handleScroll}>Copyright</Link>
             </div>
 
             <div className="text-gray-600 text-center md:text-right">
-                <p>&copy; 2025 Nostalgic Requests.</p>
+                <p>&copy; {new Date().getFullYear()} Nostalgic Requests.</p>
                 <p>Made for performers, by performers.</p>
             </div>
 

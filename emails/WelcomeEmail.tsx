@@ -44,7 +44,7 @@ export default function WelcomeEmail({ djName = "DJ" }: WelcomeEmailProps) {
               </Heading>
               
               <Text className="text-black text-[16px] leading-[24px]">
-                 Hey <strong>{djName}</strong>! ??
+                 Hey <strong>{djName}</strong>!
               </Text>
               
               <Text className="text-gray-500 text-[16px] leading-[24px]">
@@ -68,11 +68,19 @@ export default function WelcomeEmail({ djName = "DJ" }: WelcomeEmailProps) {
                   https://nostalgicrequests.com/dashboard
                 </a>
               </Text>
+
+              <Text className="text-gray-500 text-[14px] leading-[24px]">
+                Questions? Reply to this email or write to{" "}
+                <a href="mailto:support@nostalgicrequests.com" className="text-[#EC4899] no-underline">
+                  support@nostalgicrequests.com
+                </a>
+                .
+              </Text>
             </Section>
-            
+
             <Section className="border-t border-[#EAEAEA] mt-[32px] pt-[32px]">
               <Text className="text-[#666666] text-[12px] text-center">
-                Powered by Nostalgic Events
+                Nostalgic Requests
               </Text>
             </Section>
           </Container>
