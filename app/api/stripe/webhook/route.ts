@@ -63,7 +63,7 @@ export async function POST(req: Request) {
         // IDEMPOTENCY CHECK
         const { data: existingRequest, error: lookupError } = await supabase
             .from("requests")
-            .select("is_paid, id")
+            .select("is_paid, id, status, stripe_session_id")
             .eq("id", requestId)
             .maybeSingle();
 
@@ -74,16 +74,29 @@ export async function POST(req: Request) {
         }
 
         if (!existingRequest) {
-            // Paid for a request this database does not have (deleted, or from
-            // another environment). Retrying cannot create the row, so
-            // acknowledge it, and log it loudly so the payment can be traced.
-            console.error(`[Webhook] Paid session ${session.id} names unknown request ${requestId}.`);
+            // Paid for a request this database does not have: its event was
+            // deleted while the fan was in checkout (requests cascade with their
+            // event), or the session came from another environment. Retrying
+            // cannot create the row, so acknowledge it, and log everything needed
+            // to refund the fan from the Stripe dashboard.
+            console.error(
+                `[Webhook] UNMATCHED PAYMENT: session ${session.id}, payment ${String(session.payment_intent)}, ` +
+                `${session.amount_total ?? "?"} ${session.currency ?? ""}, unknown request ${requestId}. Refund it in Stripe.`
+            );
             return new Response("Unknown request", { status: 200 });
         }
 
         if (existingRequest.is_paid) {
             console.log(`[Webhook] Request ${requestId} already processed. Skipping.`);
             return new Response("Idempotent Success", { status: 200 });
+        }
+
+        // This exact payment was already refunded (is_paid went back to 0 when
+        // the refund was recorded). Stripe can deliver an event more than once,
+        // and a resend must not mark a refunded request paid again.
+        if (existingRequest.status === "refunded" && existingRequest.stripe_session_id === session.id) {
+            console.log(`[Webhook] Session ${session.id} was refunded; not marking request ${requestId} paid.`);
+            return new Response("Already refunded", { status: 200 });
         }
 
         console.log(`?? Processing Payment for Request ID: ${requestId}`);
@@ -97,8 +110,12 @@ export async function POST(req: Request) {
                 stripe_session_id: session.id
             })
             .eq("id", requestId)
+            // Only flips an unpaid row, so the check above and this write act as
+            // one step: of two deliveries racing here, one marks it paid and the
+            // other matches nothing (and does not count the lead twice).
+            .eq("is_paid", false)
             .select()
-            .single();
+            .maybeSingle();
 
         if (updateError) {
             // 500, NOT 200. A 200 told Stripe the event was handled, so it never
@@ -106,6 +123,11 @@ export async function POST(req: Request) {
             // invisible to the DJ. The idempotency check above makes the replay safe.
             console.error("[Webhook] Failed to mark request paid:", updateError.message);
             return new Response("Update Failed", { status: 500 });
+        }
+
+        if (!updatedReq) {
+            console.log(`[Webhook] Request ${requestId} was marked paid by a concurrent delivery. Skipping.`);
+            return new Response("Idempotent Success", { status: 200 });
         }
 
         // Scoped Lead Logic (Multi-Tenant)
