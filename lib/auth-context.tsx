@@ -13,6 +13,10 @@ interface DJProfile {
   phone: string | null;
   bio: string | null;
   profile_image_url: string | null;
+  // Payout state, read by the settings page and the event page. INTEGER 0/1 in
+  // the database (Turso), boolean in older Supabase rows.
+  stripe_account_id?: string | null;
+  stripe_onboarding_complete?: number | boolean | null;
 }
 
 interface AuthContextType {

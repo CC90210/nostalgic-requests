@@ -2,6 +2,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/require-user";
 import { isPlatformOwner } from "@/lib/platform";
+import { getStripe } from "@/lib/stripe";
+
+type PayoutProfile = {
+  stripe_account_id: string | null;
+  email: string | null;
+  dj_name: string | null;
+};
 
 /**
  * Stripe Connect onboarding for the SIGNED-IN DJ.
@@ -32,35 +39,64 @@ export async function POST(req: NextRequest) {
     }
 
     // 1. Get Profile
-    let { data: profile } = await supabase
+    const initial = await supabase
       .from("dj_profiles")
       .select("stripe_account_id, email, dj_name")
       .eq("user_id", userId)
-      .single();
+      .maybeSingle();
+
+    if (initial.error) {
+      // The Turso client returns errors rather than throwing them. Dropping this
+      // one made a failed read look like a missing profile, which sent a real DJ
+      // down the self-heal below and renamed them "New DJ".
+      console.error("[Connect] Profile lookup failed:", initial.error.message);
+      return NextResponse.json({ error: "Could not load your profile." }, { status: 500 });
+    }
+
+    let profile: PayoutProfile | null = initial.data;
 
     // SELF HEALING PROTOCOL
     if (!profile) {
       console.log(`[Connect] Profile missing for ${userId}. Initiating Self-Healing...`);
+      // INSERT, not upsert. An upsert keyed on user_id rewrites every column it
+      // is given, so a second request racing this one would stamp "New DJ" over
+      // a name the DJ had already chosen.
       const { data: newProfile, error: createError } = await supabase
         .from("dj_profiles")
-        .upsert({ 
-            user_id: userId, 
-            email: email || undefined, 
-            dj_name: "New DJ" 
-        }, { onConflict: "user_id" })
-        .select()
+        .insert({
+            user_id: userId,
+            email: email || undefined,
+            dj_name: "New DJ"
+        })
+        .select("stripe_account_id, email, dj_name")
         .single();
 
       if (createError) {
-        console.error("Self-healing failed:", createError);
-        return NextResponse.json({ error: "Failed to create profile automatically." }, { status: 500 });
+        // Losing the insert race is not a failure: re-read the winning row.
+        const { data: raced } = await supabase
+          .from("dj_profiles")
+          .select("stripe_account_id, email, dj_name")
+          .eq("user_id", userId)
+          .maybeSingle();
+
+        if (!raced) {
+          console.error("Self-healing failed:", createError.message);
+          return NextResponse.json({ error: "Failed to create profile automatically." }, { status: 500 });
+        }
+        profile = raced;
+      } else {
+        profile = newProfile;
       }
-      profile = newProfile;
     }
 
-    // Initialize Stripe Server-Side
-    const Stripe = require("stripe");
-    const stripeServer = new Stripe(process.env.STRIPE_SECRET_KEY!);
+    if (!profile) {
+      return NextResponse.json({ error: "Failed to create profile automatically." }, { status: 500 });
+    }
+
+    // Was `require("stripe")` + `new Stripe(...)`, which skipped the API version
+    // every other Stripe call here is pinned to (lib/stripe.ts). connect/return
+    // reads the account this route creates, so both now use the same client.
+    const stripeServer = getStripe();
 
     let accountId = profile.stripe_account_id;
 
@@ -78,14 +114,32 @@ export async function POST(req: NextRequest) {
             business_profile: {
               name: profile.dj_name || "DJ Platform User",
             },
+            // Ties the Stripe account back to its DJ, from Stripe's side too.
+            metadata: { user_id: userId },
+          }, {
+            // A double-click used to create a SECOND Express account and orphan
+            // the first. Keyed on the user, so a retry gets the same account back.
+            idempotencyKey: `connect_account_${userId}`,
           });
           accountId = account.id;
 
           // Save to DB
-          await supabase
+          const { error: saveError } = await supabase
             .from("dj_profiles")
             .update({ stripe_account_id: accountId })
             .eq("user_id", userId);
+
+          if (saveError) {
+            // The account exists at Stripe but is not recorded here. Stop rather
+            // than hand over an onboarding link for an account this platform has
+            // already lost track of. A retry within 24 hours gets the same account
+            // back (idempotency key above) and saves it.
+            console.error("[Connect] Failed to save stripe_account_id:", saveError.message);
+            return NextResponse.json(
+              { error: "Could not save your payment account. Please try again." },
+              { status: 500 }
+            );
+          }
 
       } catch (stripeErr: any) {
           console.error("Stripe Account Creation Failed:", stripeErr);
@@ -121,8 +175,10 @@ export async function POST(req: NextRequest) {
         );
     }
 
-  } catch (error: any) {
+  } catch (error: unknown) {
+    // Log the detail, return a generic message: a raw error here can name
+    // tables, columns or configuration the caller has no business seeing.
     console.error("Stripe Connect Fatal Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Could not start payment setup. Please try again." }, { status: 500 });
   }
 }
