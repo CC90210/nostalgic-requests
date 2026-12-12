@@ -104,7 +104,7 @@
 
   "openGaps": [
     "Privacy policy does not yet name @vercel/analytics as a processor — this manifest is ahead of the policy page.",
-    "DMCA Designated Agent not yet registered with the U.S. Copyright Office (dmca@nostalgicrequests.com mailbox must exist first).",
+    "DMCA Designated Agent not yet registered with the U.S. Copyright Office. The dmca@nostalgicrequests.com mailbox has received mail since 2026-12-11, so registration can proceed (an operator decision; the Office charges a fee).",
     "Terms name Toronto, Ontario as the arbitration seat and contact address; the operator relocated to Montreal in 2026-07. Changing an arbitration seat is a legal decision, not a find-replace.",
     "No AI/LLM processing occurs in this application, so no FTC AI disclosure was added. Re-check if AI features are introduced.",
     "2026-12-09: profile images, the performer as a recipient of requester contact details, Turso and Cloudflare were added from the code. Production now runs on Cloudflare Workers, not Vercel: confirm whether Vercel still processes anything, and confirm Turso's and Cloudflare's regions and data processing agreements before this label is published."

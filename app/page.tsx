@@ -29,7 +29,13 @@ export default function LandingPage() {
     "publisher": {
       "@type": "Organization",
       "name": "Nostalgic Requests",
-      "logo": "https://nostalgicrequests.com/logo.png"
+      "logo": "https://nostalgicrequests.com/logo.png",
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "contactType": "customer support",
+        "email": "support@nostalgicrequests.com",
+        "url": "https://nostalgicrequests.com/support"
+      }
     }
   };
 
