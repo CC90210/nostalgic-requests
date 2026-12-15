@@ -137,9 +137,15 @@ export async function redeemResetToken(
         },
       },
       {
+        // The password update's own guards, so the two succeed or fail together: a zero-row UPDATE is not an
+        // error and rolls nothing back, and a link refused for its account's state (banned, deleted) must stay
+        // usable for when that ends instead of being spent on a reset that changed nothing.
+        // EXISTS on the token's own user is a key lookup; an IN-list of every active user would scan the table.
         sql: `UPDATE "password_reset_tokens" SET "used_at" = :now
-               WHERE "token_hash" = :token_hash AND ${LIVE_TOKEN}`,
-        args: { now: input.nowMs, token_hash: input.tokenHash },
+               WHERE "token_hash" = :token_hash AND ${LIVE_TOKEN}
+                 AND EXISTS (SELECT 1 FROM "_supabase_auth_users"
+                              WHERE "_supabase_auth_users"."id" = "password_reset_tokens"."user_id" AND ${ACTIVE_ACCOUNT})`,
+        args: { now: input.nowMs, token_hash: input.tokenHash, now_iso: isoAt(input.nowMs) },
       },
       {
         // Only after a spend in this same transaction (used_at = :now): a failed

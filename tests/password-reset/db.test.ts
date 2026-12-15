@@ -265,6 +265,39 @@ describe("redeeming tokens", () => {
     }
   });
 
+  test("a reset refused for the account's state spends no link: it works again once the ban ends", async () => {
+    const t = await freshDb();
+    try {
+      await addUser(t.db, { id: "u1", email: "dj@example.com", passwordHash: "$2a$10$old" });
+      const { tokenHash } = await issue(t.db, "dj@example.com", T0);
+      // A second open link of the same account, which a refused redemption must leave alone too.
+      const bHash = await hashResetToken(generateResetToken());
+      await t.db.execute({
+        sql: `INSERT INTO "password_reset_tokens" ("id", "user_id", "token_hash", "created_at", "expires_at", "request_network")
+              VALUES ('b', 'u1', ?, ?, ?, 'unknown')`,
+        args: [bHash, T0, T0 + RESET_TOKEN_TTL_MS],
+      });
+      // Banned for one minute after the link went out (as it could be between the page's check and the submit).
+      const banEnds = T0 + 60_000;
+      await t.db.execute({
+        sql: `UPDATE "_supabase_auth_users" SET "banned_until" = ? WHERE "id" = 'u1'`,
+        args: [new Date(banEnds).toISOString()],
+      });
+
+      assert.equal(await redeemResetToken(t.db, { tokenHash, passwordHash: "$2b$10$new", nowMs: T0 + 1 }), "invalid");
+      assert.equal((await user(t.db, "u1")).encrypted_password, "$2a$10$old");
+      for (const row of await tokenRows(t.db)) {
+        assert.equal(row.used_at, null, `link ${row.id} was spent by a redemption that changed nothing`);
+        assert.equal(row.invalidated_at, null, `link ${row.id} was killed by a redemption that changed nothing`);
+      }
+
+      assert.equal(await redeemResetToken(t.db, { tokenHash, passwordHash: "$2b$10$new", nowMs: banEnds + 1 }), "reset");
+      assert.equal((await user(t.db, "u1")).encrypted_password, "$2b$10$new");
+    } finally {
+      t.close();
+    }
+  });
+
   test("withdrawing a token (its email was refused) kills it", async () => {
     const t = await freshDb();
     try {
