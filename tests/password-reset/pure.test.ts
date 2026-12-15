@@ -141,8 +141,15 @@ describe("input rules", () => {
     const wide = "é".repeat(37);
     const multibyte = checkNewPassword(wide, wide);
     assert.equal(!multibyte.ok && multibyte.code, "password_too_long");
-    // It is under 72 characters, so a bare "at most 72 characters" would read as wrong: say why it counts more.
-    assert.match(!multibyte.ok ? multibyte.error : "", /accented letters and emoji count as 2 to 4/);
+    // It is under 72 characters, so the message states the limit in bytes and says which characters take more.
+    const message = !multibyte.ok ? multibyte.error : "";
+    assert.match(message, /^Use at most 72 bytes\./);
+    assert.match(message, /accented letters, characters from other languages and emoji are 2 to 4 bytes each/);
+    // Not only accented letters: "漢" is 3 bytes, so 24 of them fit exactly and 25 (75 bytes) do not.
+    const kanji24 = "漢".repeat(24);
+    assert.deepEqual(checkNewPassword(kanji24, kanji24), { ok: true });
+    const kanji25 = checkNewPassword("漢".repeat(25), "漢".repeat(25));
+    assert.equal(!kanji25.ok && kanji25.code, "password_too_long");
 
     const mismatch = checkNewPassword("abcdef", "abcdeg");
     assert.equal(!mismatch.ok && mismatch.code, "password_mismatch");

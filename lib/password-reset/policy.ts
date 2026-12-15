@@ -40,11 +40,13 @@ export function checkNewPassword(password: unknown, confirm: unknown): PasswordC
     return { ok: false, code: "password_too_short", error: `Use at least ${MIN_PASSWORD_LENGTH} characters.` };
   }
   if (new TextEncoder().encode(password).length > MAX_PASSWORD_BYTES) {
-    // The limit is in bytes: a password of 37 "é" is 74 bytes, so say why it is too long.
+    // The limit is in bytes, not characters: 37 "é" are 74 bytes and 25 "漢" are 75, so say which characters take more.
     return {
       ok: false,
       code: "password_too_long",
-      error: `Use at most ${MAX_PASSWORD_BYTES} characters; accented letters and emoji count as 2 to 4 each.`,
+      error:
+        `Use at most ${MAX_PASSWORD_BYTES} bytes. A plain letter or number is 1 byte; accented letters, ` +
+        "characters from other languages and emoji are 2 to 4 bytes each.",
     };
   }
   if (password !== confirm) {
