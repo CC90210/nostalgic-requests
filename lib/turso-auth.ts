@@ -22,16 +22,33 @@
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { compare } from "bcryptjs";
+import { compare, hash } from "bcryptjs";
 import type { Client } from "@libsql/client";
 
 export const SESSION_COOKIE = "nostalgic_session";
 const SESSION_TTL_S = 60 * 60 * 24 * 7; // 7 days, matching Supabase's default refresh window
 
+/**
+ * bcrypt cost for new password hashes: the cost every stored hash uses
+ * (production census 2026-12-14: five $2a$10$, one $2b$10$; compare() reads both).
+ */
+export const BCRYPT_COST = 10;
+
+export function hashNewPassword(password: string): Promise<string> {
+  return hash(password, BCRYPT_COST);
+}
+
 export interface TursoSession {
   sub: string;      // auth user id (same uuid as auth.users.id â€” FK-compatible)
   email: string;
   exp: number;      // unix seconds
+  /**
+   * The account's session_version when this session was issued. A password
+   * reset raises the account's version, and verifySessionAgainstDb refuses any
+   * session that carries an older one. Cookies minted before the field existed
+   * read as 0, the column's starting value, so adding it signed nobody out.
+   */
+  ver: number;
 }
 
 function secret(): string {
@@ -63,13 +80,46 @@ export function verifySession(token: string | undefined | null): TursoSession | 
   const b = Buffer.from(expect);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
-    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as TursoSession;
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Partial<TursoSession>;
     if (typeof payload.exp !== "number" || payload.exp * 1000 < Date.now()) return null;
     if (typeof payload.sub !== "string" || typeof payload.email !== "string") return null;
-    return payload;
+    const ver = payload.ver === undefined ? 0 : payload.ver;
+    if (typeof ver !== "number" || !Number.isSafeInteger(ver) || ver < 0) return null;
+    return { sub: payload.sub, email: payload.email, exp: payload.exp, ver };
   } catch {
     return null;
   }
+}
+
+/**
+ * The full session check: a valid signature AND an account that is still active
+ * and still on the session_version this cookie was issued with. Every
+ * server-side identity path uses this (lib/turso-session.ts getTursoUser, which
+ * resolveUser/requireUser build on, and /api/auth/turso-me), so a password reset
+ * ends every older session. Middleware runs at the edge without the database and
+ * keeps checking the signature only; the pages and routes behind it check this.
+ *
+ * Database errors propagate on purpose: an outage must not read as "signed in",
+ * and a quiet "signed out" would hide it.
+ */
+export async function verifySessionAgainstDb(
+  client: Pick<Client, "execute">,
+  token: string | undefined | null,
+): Promise<TursoSession | null> {
+  const session = verifySession(token);
+  if (!session) return null;
+  const res = await client.execute({
+    sql: `SELECT "email", "session_version" FROM "_supabase_auth_users"
+          WHERE "id" = :id AND "deleted_at" IS NULL
+            AND ("banned_until" IS NULL OR "banned_until" < :now_iso)
+          LIMIT 1`,
+    args: { id: session.sub, now_iso: new Date().toISOString() },
+  });
+  const row = res.rows[0] as { email?: unknown; session_version?: unknown } | undefined;
+  if (!row || typeof row.email !== "string") return null;
+  const current = Number(row.session_version ?? 0);
+  if (!Number.isSafeInteger(current) || current !== session.ver) return null;
+  return { ...session, email: row.email };
 }
 
 /**
@@ -82,7 +132,7 @@ export async function verifyPassword(
 ): Promise<TursoSession | null> {
   const norm = email.trim().toLowerCase();
   const res = await client.execute({
-    sql: `SELECT id, email, encrypted_password FROM "_supabase_auth_users"
+    sql: `SELECT id, email, encrypted_password, session_version FROM "_supabase_auth_users"
           WHERE lower(email) = ? AND encrypted_password IS NOT NULL
             AND encrypted_password <> '' AND (banned_until IS NULL OR banned_until < ?)
             AND deleted_at IS NULL LIMIT 1`,
@@ -91,13 +141,18 @@ export async function verifyPassword(
   // Constant-work fallback: verify against a burner hash when no row matches,
   // so response timing does not reveal whether the account exists.
   const BURNER = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
-  const row = res.rows[0] as { id?: string; email?: string; encrypted_password?: string } | undefined;
+  const row = res.rows[0] as
+    | { id?: string; email?: string; encrypted_password?: string; session_version?: unknown }
+    | undefined;
   const ok = await compare(password, String(row?.encrypted_password ?? BURNER));
   if (!row || !ok) return null;
+  const ver = Number(row.session_version ?? 0);
+  if (!Number.isSafeInteger(ver) || ver < 0) return null;
   return {
     sub: String(row.id),
     email: String(row.email),
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_S,
+    ver,
   };
 }
 
