@@ -29,6 +29,13 @@ export default function LoginPage() {
     }
   }, [user, loading]);
 
+  // Arriving from a completed password reset (/reset-password sends DJs here).
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("reset") !== "done") return;
+    toast.success("Password changed. Sign in with your new password.");
+    window.history.replaceState(null, "", "/login");
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -248,9 +255,16 @@ export default function LoginPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Password <span className="text-pink-500">*</span>
-                </label>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-sm font-medium text-gray-300">
+                    Password <span className="text-pink-500">*</span>
+                  </label>
+                  {isLogin && (
+                    <Link href="/forgot-password" className="text-sm text-purple-400 hover:text-purple-300">
+                      Forgot password?
+                    </Link>
+                  )}
+                </div>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500" />
                   <input

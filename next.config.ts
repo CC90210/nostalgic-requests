@@ -33,6 +33,8 @@ function originOf(value: string | undefined): string | null {
 //   R2_PUBLIC_BASE_URL             profile pictures, when that base is set
 //   worker-src blob:               canvas-confetti (request success page) runs in a Web
 //                                  Worker it builds from a blob: URL
+//   challenges.cloudflare.com      the Turnstile widget on /forgot-password: its script,
+//                                  the iframe it draws, and its calls home
 //
 // script-src needs 'unsafe-inline': the App Router writes each page's data as
 // inline <script> tags. Next can put a per-request nonce on them, but only on
@@ -53,6 +55,7 @@ const reportOnlyPolicy = [
     "'self'",
     "'unsafe-inline'",
     "https://static.cloudflareinsights.com",
+    "https://challenges.cloudflare.com",
     isDev && "'unsafe-eval'",
     isDev && "https://va.vercel-scripts.com",
   )}`,
@@ -65,10 +68,30 @@ const reportOnlyPolicy = [
     supabaseOrigin,
     r2PublicOrigin,
   )}`,
-  `connect-src ${sources("'self'", supabaseOrigin)}`,
+  `connect-src ${sources("'self'", supabaseOrigin, "https://challenges.cloudflare.com")}`,
   "media-src 'self' https://audio-ssl.itunes.apple.com",
   "worker-src blob:",
+  "frame-src https://challenges.cloudflare.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
+// /reset-password carries a live reset token in its URL, so its policy is
+// ENFORCED, and it names no third-party origin: only this site's own scripts run
+// there. That also blocks the Web Analytics beacon Cloudflare injects into every
+// page, which would otherwise load on the one page where the URL is a secret.
+// connect-src keeps Supabase only because lib/auth-context.tsx builds its browser
+// client on every page; nothing here sends the token anywhere but /api.
+const resetPasswordPolicy = [
+  "default-src 'self'",
+  `script-src ${sources("'self'", "'unsafe-inline'", isDev && "'unsafe-eval'")}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  `connect-src ${sources("'self'", supabaseOrigin, isDev && "ws:")}`,
   "frame-src 'none'",
+  "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -158,6 +181,15 @@ const nextConfig: NextConfig = {
             key: "Content-Security-Policy-Report-Only",
             value: reportOnlyPolicy,
           },
+        ],
+      },
+      {
+        // Must come AFTER the rule above: for the same header name the later rule
+        // wins (Next.js, and OpenNext's getNextConfigHeaders, which assigns in order).
+        source: "/reset-password",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Content-Security-Policy", value: resetPasswordPolicy },
         ],
       },
     ];

@@ -13,5 +13,12 @@
   ],
   "observability": {
     "enabled": true
+  },
+  // Public settings for the password-reset flow. The Turnstile site key is public by design
+  // (every visitor's browser receives it). The two secrets (TURNSTILE_SECRET_KEY,
+  // OASIS_MAIL_SEND_TOKEN) are Worker secrets pushed from the operator's env store.
+  "vars": {
+    "OASIS_MAIL_URL": "https://mail.oasisai.work",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGxgdI7I9-EHzPrK"
   }
 }
