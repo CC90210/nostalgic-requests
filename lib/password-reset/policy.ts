@@ -40,7 +40,12 @@ export function checkNewPassword(password: unknown, confirm: unknown): PasswordC
     return { ok: false, code: "password_too_short", error: `Use at least ${MIN_PASSWORD_LENGTH} characters.` };
   }
   if (new TextEncoder().encode(password).length > MAX_PASSWORD_BYTES) {
-    return { ok: false, code: "password_too_long", error: `Use at most ${MAX_PASSWORD_BYTES} characters.` };
+    // The limit is in bytes: a password of 37 "é" is 74 bytes, so say why it is too long.
+    return {
+      ok: false,
+      code: "password_too_long",
+      error: `Use at most ${MAX_PASSWORD_BYTES} characters; accented letters and emoji count as 2 to 4 each.`,
+    };
   }
   if (password !== confirm) {
     return { ok: false, code: "password_mismatch", error: "The two passwords don't match." };

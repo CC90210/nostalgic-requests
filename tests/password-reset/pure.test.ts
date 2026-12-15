@@ -141,6 +141,8 @@ describe("input rules", () => {
     const wide = "é".repeat(37);
     const multibyte = checkNewPassword(wide, wide);
     assert.equal(!multibyte.ok && multibyte.code, "password_too_long");
+    // It is under 72 characters, so a bare "at most 72 characters" would read as wrong: say why it counts more.
+    assert.match(!multibyte.ok ? multibyte.error : "", /accented letters and emoji count as 2 to 4/);
 
     const mismatch = checkNewPassword("abcdef", "abcdeg");
     assert.equal(!mismatch.ok && mismatch.code, "password_mismatch");
