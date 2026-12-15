@@ -49,9 +49,18 @@ export async function POST(req: NextRequest) {
         ip: clientIp(req.headers),
         requestOrigin: new URL(req.url).origin,
       },
-      { db, env: process.env, fetch, now: Date.now, log: console },
+      // A plain call, never a method call: Workers' native fetch refuses a foreign `this`.
+      { db, env: process.env, fetch: (input, init) => fetch(input, init), now: Date.now, log: console },
     );
-    if (result.background) after(result.background);
+    if (result.background) {
+      // Only addresses with an account get here, so a failure must not change the
+      // answer (a 503 for them alone would reveal which addresses exist).
+      try {
+        after(result.background);
+      } catch (err) {
+        console.error("[password-reset] could not schedule the reset email; none was sent:", err);
+      }
+    }
     return NextResponse.json(result.body, { status: result.status, headers: NO_STORE });
   } catch (err) {
     // A database outage: the same answer for every address, so nothing leaks.

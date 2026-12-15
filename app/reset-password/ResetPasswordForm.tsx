@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, Lock } from "lucide-react";
 import { MIN_PASSWORD_LENGTH, checkNewPassword } from "@/lib/password-reset/policy";
 
@@ -10,7 +9,6 @@ const inputClass =
   "w-full pl-11 pr-4 py-3 bg-[#0A0A0B] border border-[#2D2D2D] rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 transition-all";
 
 export function ResetPasswordForm({ token }: { token: string }) {
-  const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
@@ -43,7 +41,10 @@ export function ResetPasswordForm({ token }: { token: string }) {
       const data = (await res.json().catch(() => ({}))) as { code?: string; error?: string };
       if (res.ok) {
         setDone(true);
-        router.replace("/login?reset=done");
+        // A full page load, not router.replace: the app-wide auth state may still
+        // hold the session this reset just ended, and /login would bounce a
+        // "signed-in" visitor to the dashboard before the toast shows.
+        window.location.replace(new URL("/login?reset=done", window.location.origin).toString());
         return;
       }
       if (data.code === "invalid_token") {
