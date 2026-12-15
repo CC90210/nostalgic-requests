@@ -13,13 +13,8 @@
  * the widget cannot render: under `next dev` that is allowed (the server skips
  * the check there); anywhere else the form says so and stays disabled.
  */
-import { useEffect, useRef } from "react";
-
-type TurnstileApi = {
-  render(container: HTMLElement, options: Record<string, unknown>): string | null | undefined;
-  reset(widgetId: string): void;
-  remove(widgetId: string): void;
-};
+import { useEffect, useRef, useState } from "react";
+import { turnstileLoader, type TurnstileApi } from "./turnstile-loader";
 
 declare global {
   interface Window {
@@ -27,23 +22,12 @@ declare global {
   }
 }
 
-const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-let scriptLoad: Promise<TurnstileApi> | null = null;
+let pageLoader: (() => Promise<TurnstileApi>) | null = null;
 
+/** Created on first use, in the browser: the module also loads on the server. */
 function loadTurnstile(): Promise<TurnstileApi> {
-  if (window.turnstile) return Promise.resolve(window.turnstile);
-  scriptLoad ??= new Promise<TurnstileApi>((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = SCRIPT_SRC;
-    script.async = true;
-    script.onload = () => (window.turnstile ? resolve(window.turnstile) : reject(new Error("Turnstile did not initialise")));
-    script.onerror = () => {
-      scriptLoad = null;
-      reject(new Error("Turnstile script failed to load"));
-    };
-    document.head.appendChild(script);
-  });
-  return scriptLoad;
+  pageLoader ??= turnstileLoader(window, document);
+  return pageLoader();
 }
 
 type Props = {
@@ -61,6 +45,10 @@ export function TurnstileWidget({ siteKey, action, onToken, resetKey = 0, bypass
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
+  // A failed script load is offered a retry here: the form cannot submit without a token, so without one the
+  // DJ would be stuck until a page reload. Bumping `attempt` re-runs the load effect.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     onTokenRef.current = onToken;
@@ -85,13 +73,14 @@ export function TurnstileWidget({ siteKey, action, onToken, resetKey = 0, bypass
       .catch((err) => {
         console.error("Turnstile could not load:", err);
         onTokenRef.current(null);
+        if (!cancelled) setLoadFailed(true);
       });
     return () => {
       cancelled = true;
       if (widgetIdRef.current && window.turnstile) window.turnstile.remove(widgetIdRef.current);
       widgetIdRef.current = null;
     };
-  }, [siteKey, action]);
+  }, [siteKey, action, attempt]);
 
   useEffect(() => {
     if (resetKey === 0 || !widgetIdRef.current || !window.turnstile) return;
@@ -106,5 +95,25 @@ export function TurnstileWidget({ siteKey, action, onToken, resetKey = 0, bypass
       </p>
     );
   }
-  return <div ref={containerRef} className="min-h-[65px]" />;
+  return (
+    <div>
+      <div ref={containerRef} className={loadFailed ? undefined : "min-h-[65px]"} />
+      {loadFailed && (
+        <p role="alert" className="text-sm text-red-400">
+          The security check didn&apos;t load. Check your connection, then{" "}
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:text-red-300"
+            onClick={() => {
+              setLoadFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            try again
+          </button>
+          .
+        </p>
+      )}
+    </div>
+  );
 }
