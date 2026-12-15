@@ -107,7 +107,8 @@ describe("Turnstile Siteverify", () => {
   });
 
   test("hostname allowlist: fixed, localhost only under next dev", () => {
-    assert.deepEqual([...expectedTurnstileHostnames({ NODE_ENV: "production" })], ["nostalgicrequests.com"]);
+    // Both custom domains serve the app (www does not redirect), so a reset started on either one passes.
+    assert.deepEqual([...expectedTurnstileHostnames({ NODE_ENV: "production" })], ["nostalgicrequests.com", "www.nostalgicrequests.com"]);
     assert.deepEqual(
       [...expectedTurnstileHostnames({ NODE_ENV: "production", TURNSTILE_HOSTNAMES: "nostalgicrequests.com, www.nostalgicrequests.com,localhost" })],
       ["nostalgicrequests.com", "www.nostalgicrequests.com"],

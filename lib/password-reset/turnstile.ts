@@ -20,8 +20,11 @@
 
 export { FORGOT_PASSWORD_ACTION, TURNSTILE_HEADER } from "./turnstile-shared";
 
-/** The production hostname (config/cloudflare/apps.json lists no other). */
-export const DEFAULT_TURNSTILE_HOSTNAMES = ["nostalgicrequests.com"];
+/**
+ * The hostnames that serve the app: both Worker custom domains (Cloudflare's list for the
+ * nostalgic-requests Worker, 2026-12-15). www does not redirect, so a reset started there must pass too.
+ */
+export const DEFAULT_TURNSTILE_HOSTNAMES = ["nostalgicrequests.com", "www.nostalgicrequests.com"];
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const MAX_TOKEN_LENGTH = 2048; // Cloudflare's documented maximum
