@@ -160,6 +160,24 @@ describe("forgot password", () => {
     });
   });
 
+  test("a request refused for its network spends nothing of the address's own limit", async () => {
+    await withDb(async (t) => {
+      const f = services();
+      await addUser(t.db, { id: "dj", email: "dj@example.com" });
+      for (let i = 0; i < 5; i++) await addUser(t.db, { id: `u${i}`, email: `dj${i}@example.com` });
+      // Venue Wi-Fi: five other DJs use up the shared network's hour.
+      for (let i = 0; i < 5; i++) await handleForgotPassword(ask(`dj${i}@example.com`), forgotDeps(t.db, f));
+      // This DJ retries three times and is told each time to wait.
+      for (let i = 0; i < 3; i++) {
+        assert.equal((await handleForgotPassword(ask("dj@example.com"), forgotDeps(t.db, f))).status, 429);
+      }
+      // From another network the link is sent: the refused tries did not use up the address's three.
+      const fromHome = await handleForgotPassword(ask("dj@example.com", "198.51.100.9"), forgotDeps(t.db, f));
+      assert.equal(fromHome.status, 200);
+      assert.ok(fromHome.background, "a link is issued, not the silent answer");
+    });
+  });
+
   test("email not configured: a 503 that says reset is unavailable, before any count or token, and a logged error", async () => {
     await withDb(async (t) => {
       await addUser(t.db, { id: "u1", email: "dj@example.com" });

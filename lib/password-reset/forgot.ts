@@ -102,14 +102,17 @@ export async function handleForgotPassword(input: ForgotInput, deps: ForgotDeps)
   }
 
   const nowMs = deps.now();
-  const [networkOk, emailOk] = await hitBuckets(
+  const [networkOk] = await hitBuckets(
     deps.db,
-    [
-      { bucket: forgotNetworkBucket(rateLimitNetwork(input.ip)), rule: FORGOT_PER_NETWORK },
-      { bucket: await forgotEmailBucket(email), rule: FORGOT_PER_EMAIL },
-    ],
+    [{ bucket: forgotNetworkBucket(rateLimitNetwork(input.ip)), rule: FORGOT_PER_NETWORK }],
     nowMs,
   );
+  // The address's own limit is counted only for a request its network allows. A request refused for its
+  // network must not spend it, or a DJ retrying on busy venue Wi-Fi would later get the silent answer
+  // and no email.
+  const [emailOk] = networkOk
+    ? await hitBuckets(deps.db, [{ bucket: await forgotEmailBucket(email), rule: FORGOT_PER_EMAIL }], nowMs)
+    : [false];
   const decision = forgotDecision({ networkOk, emailOk });
   if (decision === "rate_limited") {
     return { status: 429, body: { ok: false, code: "rate_limited", error: FORGOT_RATE_LIMITED_ERROR } };
