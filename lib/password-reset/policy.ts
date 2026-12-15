@@ -8,6 +8,19 @@
 export const NEUTRAL_RESET_MESSAGE = "If an account exists for that email, a reset link is on its way.";
 
 /**
+ * Past the network's limit. It counts requests from the network whatever the
+ * addresses, so saying so reveals nothing about any account.
+ */
+export const FORGOT_RATE_LIMITED_ERROR = "Too many reset requests. Wait a while, then try again.";
+
+/**
+ * Email is not set up on this deployment, so no one could get a link: the page
+ * says so instead of promising one. It depends only on the setup, never on the address.
+ */
+export const RESET_UNAVAILABLE_ERROR =
+  "Password reset isn't available right now. Please try again later, or email support@nostalgicrequests.com.";
+
+/**
  * Sign-up's rule (app/(auth)/login and app/signup: "Password must be at least 6
  * characters"), so a reset cannot set a password sign-up would refuse.
  */

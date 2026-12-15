@@ -3,17 +3,27 @@
  * app/api/auth/forgot-password/route.ts). Dependencies come in as arguments so
  * the flow runs the same in tests as on the Worker.
  *
- * What the caller can learn: nothing about whether an account exists. Every
- * request that passes the input and Turnstile checks gets the same 200 and the
- * same body, whether the address has an account, is over a rate limit, or email
- * is not configured. The database does the same statements for an address with
- * an account and one without, and the email goes out after the response
- * (Next's after(), the Worker's waitUntil), so the answer comes back on the
- * same clock either way.
+ * What the caller can learn: nothing about whether an account exists. Past the
+ * input and Turnstile checks, the answer depends only on things no address
+ * decides: email not set up on this deployment is a 503, and the network's
+ * limit is a 429, both said plainly so a DJ is never told a link is coming when
+ * none can be. Everything else gets the same 200 and the same body, whether the
+ * address has an account or is over its own limit (that one stays silent, so no
+ * answer hints at what was asked about an address). The database does the same
+ * statements for an address with an account and one without, and the email goes
+ * out after the response (Next's after(), the Worker's waitUntil), so the answer
+ * comes back on the same clock either way.
  */
 import type { Client } from "@libsql/client";
 import { rateLimitNetwork, recordedNetwork } from "./network";
-import { NEUTRAL_RESET_MESSAGE, linkOrigin, normalizeEmail, resetLink } from "./policy";
+import {
+  FORGOT_RATE_LIMITED_ERROR,
+  NEUTRAL_RESET_MESSAGE,
+  RESET_UNAVAILABLE_ERROR,
+  linkOrigin,
+  normalizeEmail,
+  resetLink,
+} from "./policy";
 import {
   FORGOT_PER_EMAIL,
   FORGOT_PER_NETWORK,
@@ -58,11 +68,13 @@ export function neutralResponse(): HandlerResult {
 }
 
 /**
- * Whether to issue a link. The response does not depend on it: whatever this
- * returns, the caller answers neutralResponse().
+ * What to do once both limits are counted. The network's limit is said plainly
+ * (it does not depend on any address); the address's own limit is silent and
+ * answers neutralResponse() like any other accepted request.
  */
-export function shouldIssueLink(state: { networkOk: boolean; emailOk: boolean; mailConfigured: boolean }): boolean {
-  return state.networkOk && state.emailOk && state.mailConfigured;
+export function forgotDecision(state: { networkOk: boolean; emailOk: boolean }): "issue" | "rate_limited" | "silent" {
+  if (!state.networkOk) return "rate_limited";
+  return state.emailOk ? "issue" : "silent";
 }
 
 export async function handleForgotPassword(input: ForgotInput, deps: ForgotDeps): Promise<HandlerResult> {
@@ -82,6 +94,13 @@ export async function handleForgotPassword(input: ForgotInput, deps: ForgotDeps)
     return { status: verdict.status, body: { ok: false, code: verdict.code, error: verdict.error } };
   }
 
+  // Checked before the limits are counted: a request no one can serve spends no one's limit.
+  const mail = mailConfig(deps.env);
+  if (!mail.ok) {
+    deps.log.error(`[password-reset] email is not configured (${mail.reason}); no reset link was issued or sent.`);
+    return { status: 503, body: { ok: false, code: "reset_unavailable", error: RESET_UNAVAILABLE_ERROR } };
+  }
+
   const nowMs = deps.now();
   const [networkOk, emailOk] = await hitBuckets(
     deps.db,
@@ -91,14 +110,11 @@ export async function handleForgotPassword(input: ForgotInput, deps: ForgotDeps)
     ],
     nowMs,
   );
-
-  const mail = mailConfig(deps.env);
-  if (!mail.ok) {
-    deps.log.error(`[password-reset] email is not configured (${mail.reason}); no reset link was issued or sent.`);
+  const decision = forgotDecision({ networkOk, emailOk });
+  if (decision === "rate_limited") {
+    return { status: 429, body: { ok: false, code: "rate_limited", error: FORGOT_RATE_LIMITED_ERROR } };
   }
-  if (!shouldIssueLink({ networkOk, emailOk, mailConfigured: mail.ok }) || !mail.ok) {
-    return neutralResponse();
-  }
+  if (decision === "silent") return neutralResponse();
 
   const token = generateResetToken();
   const id = crypto.randomUUID();

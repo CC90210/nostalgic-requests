@@ -9,7 +9,7 @@ import type { Client, InArgs } from "@libsql/client";
 import { addUser, captureLog, fakeFetch, freshDb, recording, type TestDb } from "./helpers";
 import { handleForgotPassword, type ForgotDeps, type HandlerResult } from "../../lib/password-reset/forgot";
 import { handleResetPassword, INVALID_LINK_MESSAGE } from "../../lib/password-reset/reset";
-import { NEUTRAL_RESET_MESSAGE } from "../../lib/password-reset/policy";
+import { FORGOT_RATE_LIMITED_ERROR, NEUTRAL_RESET_MESSAGE, RESET_UNAVAILABLE_ERROR } from "../../lib/password-reset/policy";
 import { RESET_PER_NETWORK } from "../../lib/password-reset/rate-limit";
 import { findRedeemableToken, issueResetToken } from "../../lib/password-reset/store";
 import { generateResetToken, hashResetToken } from "../../lib/password-reset/tokens";
@@ -142,33 +142,43 @@ describe("forgot password", () => {
     });
   });
 
-  test("5 requests per network per hour, whatever the addresses", async () => {
+  test("5 requests per network per hour, whatever the addresses; past that, a 429 that says so", async () => {
     await withDb(async (t) => {
       const f = services();
       for (let i = 0; i < 7; i++) await addUser(t.db, { id: `u${i}`, email: `dj${i}@example.com` });
       const results: HandlerResult[] = [];
       for (let i = 0; i < 7; i++) results.push(await handleForgotPassword(ask(`dj${i}@example.com`), forgotDeps(t.db, f)));
-      for (const r of results) assert.equal(r.status, 200);
+      // The network's limit does not depend on any address, so saying so reveals nothing about accounts.
+      assert.deepEqual(results.map((r) => r.status), [200, 200, 200, 200, 200, 429, 429]);
       assert.deepEqual(results.map((r) => Boolean(r.background)), [true, true, true, true, true, false, false]);
+      assert.deepEqual(results[5].body, { ok: false, code: "rate_limited", error: FORGOT_RATE_LIMITED_ERROR });
       // The same network over IPv6: any address in one /64 shares the bucket.
       const v6: HandlerResult[] = [];
       for (let i = 0; i < 6; i++) v6.push(await handleForgotPassword(ask(`dj${i}@example.com`, `2001:db8:1:2::${i + 1}`), forgotDeps(t.db, f, { now: () => T0 + 2 * 3_600_000 })));
       assert.deepEqual(v6.map((r) => Boolean(r.background)), [true, true, true, true, true, false]);
+      assert.equal(v6[5].status, 429);
     });
   });
 
-  test("email not configured: the same answer, no token issued, and a logged error", async () => {
+  test("email not configured: a 503 that says reset is unavailable, before any count or token, and a logged error", async () => {
     await withDb(async (t) => {
       await addUser(t.db, { id: "u1", email: "dj@example.com" });
       const f = services();
       for (const env of [{ ...ENV, OASIS_MAIL_URL: undefined }, { ...ENV, OASIS_MAIL_SEND_TOKEN: "" }]) {
-        const log = captureLog();
-        const r = await handleForgotPassword(ask("dj@example.com"), forgotDeps(t.db, f, { env, log }));
-        assert.deepEqual({ status: r.status, body: r.body }, { status: 200, body: { ok: true, message: NEUTRAL_RESET_MESSAGE } });
-        assert.equal(r.background, undefined);
-        assert.equal(log.errors.length, 1);
-        assert.match(String(log.errors[0][0]), /email is not configured \(OASIS_MAIL_(URL|SEND_TOKEN) is not set\)/);
+        for (const address of ["dj@example.com", "nobody@example.com"]) {
+          const log = captureLog();
+          const r = await handleForgotPassword(ask(address), forgotDeps(t.db, f, { env, log }));
+          // The same answer for an address with an account and one without: it depends only on the setup.
+          assert.deepEqual(
+            { status: r.status, body: r.body },
+            { status: 503, body: { ok: false, code: "reset_unavailable", error: RESET_UNAVAILABLE_ERROR } },
+          );
+          assert.equal(r.background, undefined);
+          assert.equal(log.errors.length, 1);
+          assert.match(String(log.errors[0][0]), /email is not configured \(OASIS_MAIL_(URL|SEND_TOKEN) is not set\)/);
+        }
       }
+      assert.equal(await count(t.db, "auth_rate_limits"), 0, "a request that cannot be served spends no one's limit");
       assert.equal(await count(t.db, "password_reset_tokens"), 0);
       assert.equal(mailCalls(f).length, 0);
     });

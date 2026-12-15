@@ -33,7 +33,7 @@ import {
   resetNetworkBucket,
   withinLimit,
 } from "../../lib/password-reset/rate-limit";
-import { neutralResponse, shouldIssueLink } from "../../lib/password-reset/forgot";
+import { forgotDecision, neutralResponse } from "../../lib/password-reset/forgot";
 
 describe("reset token", () => {
   test("is 32 random bytes as 43 characters of base64url", () => {
@@ -189,11 +189,11 @@ describe("limiter decisions and the neutral answer", () => {
     assert.ok(!bucket.includes("example.com"), "the address itself is not stored");
   });
 
-  test("a link is issued only when both limits pass and email is configured", () => {
-    assert.equal(shouldIssueLink({ networkOk: true, emailOk: true, mailConfigured: true }), true);
-    assert.equal(shouldIssueLink({ networkOk: false, emailOk: true, mailConfigured: true }), false);
-    assert.equal(shouldIssueLink({ networkOk: true, emailOk: false, mailConfigured: true }), false);
-    assert.equal(shouldIssueLink({ networkOk: true, emailOk: true, mailConfigured: false }), false);
+  test("a link is issued only when both limits pass; the network's limit is said, the address's is silent", () => {
+    assert.equal(forgotDecision({ networkOk: true, emailOk: true }), "issue");
+    assert.equal(forgotDecision({ networkOk: false, emailOk: true }), "rate_limited");
+    assert.equal(forgotDecision({ networkOk: false, emailOk: false }), "rate_limited");
+    assert.equal(forgotDecision({ networkOk: true, emailOk: false }), "silent");
   });
 
   test("the neutral answer", () => {
