@@ -136,6 +136,10 @@ describe("the reset email", () => {
     }
   });
 
+  test("it asks OASIS Mail to keep only the headers in its Sent copy: the link must not stay in the mailbox", () => {
+    assert.equal(buildResetEmail("dj@example.com", link).sent_copy, "headers_only");
+  });
+
   test("the link is escaped in the HTML part", () => {
     const html = buildResetEmail("dj@example.com", 'https://nostalgicrequests.com/reset-password?token=a"><script>').html;
     assert.ok(!html.includes('"><script>'));
@@ -167,7 +171,7 @@ describe("the reset email", () => {
     const email = buildResetEmail("dj@example.com", link);
     const key = resetEmailIdempotencyKey("row-1");
     assert.equal(key, "nostalgic-password-reset-row-1");
-    assert.deepEqual(await sendResetEmail(email, key, config, f.fetch), { kind: "sent" });
+    assert.deepEqual(await sendResetEmail(email, key, config, f.fetch), { kind: "sent", sentCopy: "full" });
     assert.equal(f.calls.length, 1);
     const { url, init } = f.calls[0];
     assert.equal(url, config.url);
@@ -177,6 +181,17 @@ describe("the reset email", () => {
     assert.equal(headers.get("content-type"), "application/json");
     assert.equal(headers.get("idempotency-key"), key);
     assert.deepEqual(JSON.parse(String(init.body)), email);
+  });
+
+  test("a sent answer says whether OASIS Mail kept only the headers; anything else counts as the whole message kept", async () => {
+    const email = buildResetEmail("dj@example.com", link);
+    const answer = (body: string) => fakeFetch(() => new Response(body, { status: 200 })).fetch;
+    const confirmed = JSON.stringify({ uid: 7, msg_id: "1", thread_id: "1", message_id: "<m@x>", sent_copy: "headers_only" });
+    assert.deepEqual(await sendResetEmail(email, "k", config, answer(confirmed)), { kind: "sent", sentCopy: "headers_only" });
+    // An OASIS Mail older than the option ignores the field and answers without it.
+    assert.deepEqual(await sendResetEmail(email, "k", config, answer(JSON.stringify({ uid: 7 }))), { kind: "sent", sentCopy: "full" });
+    assert.deepEqual(await sendResetEmail(email, "k", config, answer(JSON.stringify({ sent_copy: "full" }))), { kind: "sent", sentCopy: "full" });
+    assert.deepEqual(await sendResetEmail(email, "k", config, answer("not json")), { kind: "sent", sentCopy: "full" });
   });
 
   test("4xx is a refusal (nothing went out); 5xx, 409 or no answer is unknown", async () => {

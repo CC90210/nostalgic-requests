@@ -24,6 +24,12 @@ export interface ResetEmail {
   text: string;
   html: string;
   headers: Record<string, string>;
+  /**
+   * What OASIS Mail keeps in support@'s Sent folder: only the headers, never the body that carries the link
+   * (INTEGRATION.md, POST /send). An OASIS Mail older than this field ignores it and keeps the whole message;
+   * its answer then lacks `"sent_copy":"headers_only"` (SendOutcome.sentCopy).
+   */
+  sent_copy: "headers_only";
 }
 
 function escapeHtml(s: string): string {
@@ -78,6 +84,8 @@ export function buildResetEmail(to: string, link: string): ResetEmail {
     html,
     // RFC 3834: an automatic message, so out-of-office replies and the like stay quiet.
     headers: { "Auto-Submitted": "auto-generated" },
+    // The link signs a DJ in: the copy OASIS Mail keeps holds the headers only.
+    sent_copy: "headers_only",
   };
 }
 
@@ -105,7 +113,8 @@ export function mailConfig(
 }
 
 export type SendOutcome =
-  | { kind: "sent" }
+  /** Sent. `sentCopy` is "headers_only" only when OASIS Mail's answer confirms it kept no body. */
+  | { kind: "sent"; sentCopy: "headers_only" | "full" }
   /** OASIS Mail answered and did not send: nothing went out. */
   | { kind: "refused"; status: number; code: string }
   /** No answer, or one that does not settle it (5xx, 409 in flight): it may have gone out. */
@@ -138,7 +147,15 @@ export async function sendResetEmail(
   } catch (err) {
     return { kind: "unknown", detail: err instanceof Error ? err.message : String(err) };
   }
-  if (res.ok) return { kind: "sent" };
+  if (res.ok) {
+    let echoed: unknown;
+    try {
+      echoed = ((await res.json()) as { sent_copy?: unknown } | null)?.sent_copy;
+    } catch {
+      echoed = undefined;
+    }
+    return { kind: "sent", sentCopy: echoed === "headers_only" ? "headers_only" : "full" };
+  }
   let code = "";
   try {
     const body = (await res.json()) as { error?: { code?: unknown } };

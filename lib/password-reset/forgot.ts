@@ -139,7 +139,16 @@ export async function handleForgotPassword(input: ForgotInput, deps: ForgotDeps)
       const key = resetEmailIdempotencyKey(id);
       try {
         const outcome = await sendResetEmail(buildResetEmail(email, link), key, config, deps.fetch);
-        if (outcome.kind === "sent") return;
+        if (outcome.kind === "sent") {
+          if (outcome.sentCopy !== "headers_only") {
+            deps.log.error(
+              `[password-reset] reset email ${key} was sent, but OASIS Mail did not confirm a headers-only Sent copy: ` +
+                "support@'s Sent folder keeps the whole message, link included, until it expires (an OASIS Mail older " +
+                "than sent_copy?).",
+            );
+          }
+          return;
+        }
         if (outcome.kind === "refused") {
           // Nothing went out, so the link is withdrawn rather than left live and unsent.
           await withdrawResetToken(deps.db, id, deps.now());
