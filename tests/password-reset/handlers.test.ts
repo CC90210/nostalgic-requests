@@ -39,13 +39,15 @@ const LINK_PREFIX = "https://nostalgicrequests.com/reset-password?token=";
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/** Siteverify always passes; OASIS Mail answers `mailStatus`. */
-function services(mailStatus = 202) {
+/** Siteverify always passes; OASIS Mail answers `mailStatus`, confirming a headers-only Sent copy unless told not to. */
+function services(mailStatus = 202, confirmsHeadersOnly = true) {
   return fakeFetch((url) => {
     if (url.startsWith("https://challenges.cloudflare.com/")) {
       return json({ success: true, action: "forgot_password", hostname: "nostalgicrequests.com" });
     }
-    if (url === MAIL_URL) return json({ ok: mailStatus < 400 }, mailStatus);
+    if (url === MAIL_URL) {
+      return json({ ok: mailStatus < 400, ...(mailStatus < 400 && confirmsHeadersOnly ? { sent_copy: "headers_only" } : {}) }, mailStatus);
+    }
     throw new Error(`unexpected fetch ${url}`);
   });
 }
@@ -105,12 +107,15 @@ describe("forgot password", () => {
     await withDb(async (t) => {
       await addUser(t.db, { id: "u1", email: "dj@example.com" });
       const f = services();
-      const result = await handleForgotPassword(ask("dj@example.com"), forgotDeps(t.db, f));
+      const log = captureLog();
+      const result = await handleForgotPassword(ask("dj@example.com"), forgotDeps(t.db, f, { log }));
       assert.ok(result.background);
       await result.background();
+      assert.deepEqual(log.errors, [], "a confirmed headers-only send logs nothing");
 
       const sends = mailCalls(f);
       assert.equal(sends.length, 1);
+      assert.equal(JSON.parse(String(sends[0].init.body)).sent_copy, "headers_only");
       const headers = new Headers(sends[0].init.headers);
       const [row] = (await t.db.execute(`SELECT "id", "token_hash", "request_network" FROM "password_reset_tokens"`)).rows;
       assert.equal(headers.get("idempotency-key"), `nostalgic-password-reset-${String(row.id)}`);
@@ -239,6 +244,22 @@ describe("forgot password", () => {
       assert.equal(log.errors.length, 1);
       assert.match(String(log.errors[0][0]), /refused/);
       assert.ok(!JSON.stringify(log.errors).includes("dj@example.com"));
+    });
+  });
+
+  test("sent, but OASIS Mail did not confirm a headers-only copy: logged by row id (no address, no link), link kept", async () => {
+    await withDb(async (t) => {
+      await addUser(t.db, { id: "u1", email: "dj@example.com" });
+      const f = services(200, false);
+      const log = captureLog();
+      const r = await handleForgotPassword(ask("dj@example.com"), forgotDeps(t.db, f, { log }));
+      await r.background?.();
+      const [row] = (await t.db.execute(`SELECT "token_hash" FROM "password_reset_tokens"`)).rows;
+      assert.ok(await findRedeemableToken(t.db, String(row.token_hash), T0 + 1), "it was sent, so the link stays valid");
+      assert.equal(log.errors.length, 1);
+      assert.match(String(log.errors[0][0]), /nostalgic-password-reset-.*whole message/);
+      const logged = JSON.stringify(log.errors);
+      assert.ok(!logged.includes("dj@example.com") && !logged.includes(LINK_PREFIX));
     });
   });
 
