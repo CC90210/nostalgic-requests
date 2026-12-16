@@ -2,7 +2,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStripe } from "@/lib/stripe";
 import { z } from "zod";
-import { rateLimit } from "@/lib/rate-limit";
+import { getTursoClient } from "@/lib/turso-client";
+import { checkoutBuckets, withinLimits } from "@/lib/request-limits";
 import { isPlatformOwner } from "@/lib/platform";
 
 
@@ -35,8 +36,20 @@ function attemptTag(...parts: Array<string | undefined>): string {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get("x-forwarded-for") || "unknown";
-    const { allowed } = rateLimit(`checkout_${ip}`, 5, 60000);
+    // Counted per network (cf-connecting-ip) in Turso, not in Worker memory
+    // (lib/request-limits.ts). A limiter that cannot count refuses.
+    const db = getTursoClient();
+    if (!db) {
+      console.error("Checkout: TURSO_DATABASE_URL / TURSO_AUTH_TOKEN are not set.");
+      return NextResponse.json({ error: "Checkout is unavailable right now. Please try again." }, { status: 503 });
+    }
+    let allowed: boolean;
+    try {
+      allowed = await withinLimits(db, checkoutBuckets(request.headers));
+    } catch (err) {
+      console.error("Checkout: rate limit check failed; refusing:", err);
+      return NextResponse.json({ error: "Checkout is unavailable right now. Please try again." }, { status: 503 });
+    }
     if (!allowed) {
       return NextResponse.json({ error: "Too many requests. Please wait a moment." }, { status: 429 });
     }

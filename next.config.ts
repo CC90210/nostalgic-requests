@@ -57,7 +57,6 @@ const reportOnlyPolicy = [
     "https://static.cloudflareinsights.com",
     "https://challenges.cloudflare.com",
     isDev && "'unsafe-eval'",
-    isDev && "https://va.vercel-scripts.com",
   )}`,
   "style-src 'self' 'unsafe-inline'",
   `img-src ${sources(
