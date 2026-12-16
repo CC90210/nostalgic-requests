@@ -2,7 +2,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { calculateTotal, PricingConfig, DEFAULT_PRICING } from "@/lib/pricing";
 import { z } from "zod";
-import { rateLimit } from "@/lib/rate-limit";
+import { getTursoClient } from "@/lib/turso-client";
+import { draftBuckets, withinLimits } from "@/lib/request-limits";
 
 // Use Service Role to Bypass RLS (for Public Event Check)
 
@@ -37,8 +38,20 @@ const draftSchema = z.object({
 
 export async function POST(req: NextRequest) {
     try {
-        const ip = req.headers.get("x-forwarded-for") || "unknown";
-        const { allowed } = rateLimit("draft_" + ip, 10, 60000);
+        // Counted per network (cf-connecting-ip) in Turso, not in Worker memory
+        // (lib/request-limits.ts). A limiter that cannot count refuses.
+        const db = getTursoClient();
+        if (!db) {
+            console.error("Draft API: TURSO_DATABASE_URL / TURSO_AUTH_TOKEN are not set.");
+            return NextResponse.json({ error: "Requests are unavailable right now. Please try again." }, { status: 503 });
+        }
+        let allowed: boolean;
+        try {
+            allowed = await withinLimits(db, draftBuckets(req.headers));
+        } catch (err) {
+            console.error("Draft API: rate limit check failed; refusing:", err);
+            return NextResponse.json({ error: "Requests are unavailable right now. Please try again." }, { status: 503 });
+        }
         if (!allowed) {
             return NextResponse.json({ error: "Too many requests. Please wait a moment." }, { status: 429 });
         }
